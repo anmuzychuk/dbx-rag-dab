@@ -1,10 +1,13 @@
 """Task 1 - land docs in a UC volume, chunk them, MERGE into a CDF-enabled Delta table."""
 
+import inspect
 import os
 import shutil
 import sys
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+# Serverless runs scripts via exec(), so __file__ is undefined; the code object knows the path.
+HERE = os.path.dirname(os.path.abspath(inspect.currentframe().f_code.co_filename))
+sys.path.insert(0, HERE)
 
 from chunking import chunk_markdown  # noqa: E402
 from config import load_config  # noqa: E402

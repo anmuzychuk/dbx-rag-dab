@@ -12,3 +12,4 @@ wheels/
 # Databricks bundle state
 .databricks/
 .env
+!.env.example

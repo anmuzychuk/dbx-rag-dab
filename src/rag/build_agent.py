@@ -1,12 +1,15 @@
 """Task 3 - log the agent to MLflow, register it in Unity Catalog, evaluate it, and promote
 it to the @champion alias only if it passes the quality gate."""
 
+import inspect
 import json
 import os
 import sys
 from importlib.metadata import version
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+# Serverless runs scripts via exec(), so __file__ is undefined; the code object knows the path.
+HERE = os.path.dirname(os.path.abspath(inspect.currentframe().f_code.co_filename))
+sys.path.insert(0, HERE)
 
 import mlflow  # noqa: E402
 from config import load_config  # noqa: E402
@@ -22,7 +25,7 @@ from mlflow.models.resources import (  # noqa: E402
     DatabricksVectorSearchIndex,
 )
 
-AGENT_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "agent.py")
+AGENT_FILE = os.path.join(HERE, "agent.py")
 
 
 def load_eval_set(path: str) -> list[dict]:

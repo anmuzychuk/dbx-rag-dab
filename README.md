@@ -20,6 +20,39 @@ Databricks App (Streamlit) ──> agent endpoint
 | Agent packaging & serving | `src/rag/agent.py`, `build_agent.py`, `deploy_agent.py` | Models-from-code, UC registry, alias-based promotion, MLflow tracing, `agents.deploy` |
 | Evaluation & CI/CD | `build_agent.py`, `eval/eval_set.jsonl`, `scripts/deploy.sh`, `.github/workflows/ci.yml` | MLflow 3 GenAI judges gate promotion; smoke test on the live endpoint; lint/test/validate on PRs; deploy on `main` |
 
+## Prerequisites (local)
+
+1. **Databricks CLI** ≥ 0.270 (bundles, `domain_friendly_name`, `--only`). Install and check:
+
+   ```bash
+   brew tap databricks/tap && brew install databricks     # macOS / Linux (Homebrew)
+   # or: curl -fsSL https://raw.githubusercontent.com/databricks/setup-cli/main/install.sh | sh
+   databricks --version
+   ```
+
+2. **Authenticate**, using one of these:
+
+   - **OAuth login (recommended for interactive use)**: opens a browser and stores a profile in
+     `~/.databrickscfg`. Tokens are short-lived and refreshed automatically.
+
+     ```bash
+     databricks auth login --host https://<your-workspace>.cloud.databricks.com --profile <name>
+     databricks auth profiles          # check: Valid = YES
+     ```
+
+   - **PAT in `.env`**: the same credentials CI uses (see [Personal access token](#personal-access-token)).
+
+   If several profiles point to the same host, pass `--profile <name>` explicitly; otherwise the
+   bundle commands refuse to guess.
+
+3. **uv** for the Python environment: `brew install uv`, then `uv sync` (creates `.venv`, Python 3.12).
+
+**In CI** nothing is configured by hand: `databricks/setup-cli` installs the CLI and it
+authenticates from the `DATABRICKS_HOST` / `DATABRICKS_TOKEN` environment variables (no
+`~/.databrickscfg`). Locally, use one method at a time: with `.env` loaded, the CLI mixes those
+variables with `--profile` settings (or rejects the combination). To go back to the profile, open a
+new shell or `unset DATABRICKS_HOST DATABRICKS_TOKEN`.
+
 ## Environment
 
 There is one environment, `dev` (Free Edition limits: one Vector Search endpoint, few serving
@@ -45,10 +78,17 @@ serving the previous version.
 
 ```bash
 uv sync && uv run pytest
-scripts/deploy.sh --profile <name>        # host + auth from ~/.databrickscfg
-# or, with DATABRICKS_HOST and DATABRICKS_TOKEN in a git-ignored .env:
+
+# Option A: CLI profile (host + auth from ~/.databrickscfg)
+scripts/deploy.sh --profile <name>
+
+# Option B: PAT in a git-ignored .env, same credentials as CI
+cp .env.example .env                       # then fill in DATABRICKS_HOST and DATABRICKS_TOKEN
 set -a && . ./.env && set +a && scripts/deploy.sh
 ```
+
+Run a single task while iterating: `databricks bundle run rag_job -t dev --only ingest`
+(comma-separate several task keys; upstream tasks are not run).
 
 ### GitHub Actions (`.github/workflows/ci.yml`)
 
@@ -57,28 +97,67 @@ set -a && . ./.env && set +a && scripts/deploy.sh
 | pull request | lint + unit tests → `bundle validate` |
 | push to `main` / manual | the above → `deploy-dev` (runs `scripts/deploy.sh`, one at a time) |
 
-Setup:
+Setup: in GitHub, **Settings → Environments → New environment** `dev`, then add
 
-1. In Databricks: User Settings → Developer → Access tokens → **Generate new token**. Give it a
-   comment like `github-ci-dbx-rag-dab` and a short lifetime (e.g. 90 days), and put a reminder to
-   rotate it.
-2. In GitHub: Settings → Environments → create `dev` with
-   - variable `DATABRICKS_HOST` = your workspace URL
-   - secret `DATABRICKS_TOKEN` = the PAT
+| Name | Kind | Value |
+|---|---|---|
+| `DATABRICKS_HOST` | **variable** | your workspace URL |
+| `DATABRICKS_TOKEN` | **secret** | the PAT (see below) |
 
-   Optionally restrict the environment to the `main` branch and add required reviewers, so the
-   token is only usable by approved deploys.
+Add both to the `dev` *environment*, not as repository secrets: the workflow jobs declare
+`environment: dev`, and a value set elsewhere resolves to empty (CI log shows `DATABRICKS_HOST:`
+blank and auth fails). Recommended: **Deployment branches → `main` only** and **Required reviewers**,
+so the token is only released to approved deploys from `main`. Fork PRs never receive secrets.
+
 The workspace URL is not committed: `databricks.yml` has no `host`, so the CLI takes it from
-`DATABRICKS_HOST` (CI) or from `--profile` (local).
+`DATABRICKS_HOST` (CI, `.env`) or from `--profile` (local).
 
-The PAT carries all of your permissions, so keep it in the environment secret only, never in the
-repo or in job/app config. Jobs run as you; the chat app still uses its own auto-created
-service principal, which only gets `CAN_QUERY` on the agent endpoint.
+## Personal access token
 
-Try the endpoint directly:
+Free Edition has no service principals, so CI authenticates with a PAT of the user who owns the
+deployment. Jobs run as that user; the chat app still uses its own auto-created service principal,
+which only gets `CAN_QUERY` on the agent endpoint.
+
+**Create it:** User Settings → Developer → Access tokens → **Generate new token**
+
+- **Comment:** something traceable, e.g. `github-ci-dbx-rag-dab`.
+- **Lifetime:** short (e.g. 14–90 days). Set a reminder to rotate it.
+- **Scope type:** **Other APIs**, then add these API scopes:
+
+  | Scope | Access | Why |
+  |---|---|---|
+  | `workspace` | Read + Write | upload bundle files, create folders |
+  | `files` | Read + Write | bundle state / file uploads |
+  | `bundle-deployments` | Read + Write | deployment metadata written by the CLI |
+  | `jobs` | **Read + Write** | create, update and run `rag_job` |
+  | `apps` | **Read + Write** | create, deploy and start the chat app |
+  | `unity-catalog` | Read + Write | schema, volume, registered model |
+  | `mlflow` | Read + Write | experiment |
+  | `scim`, `identity` | Read | current-user lookup done by every bundle command |
+
+  Not needed: `model-serving`, `vector-search`, `sql`. Those calls are made by the job itself
+  (running as you), not by the CLI. **Do not add `authentication`**: it lets the token mint new
+  tokens with any scope. Leaving the scope list empty is *not* minimal; it grants full workspace access.
+
+**Notes**
+
+- Scope changes on an existing token can take up to ~10 minutes to apply.
+- A missing scope fails with `Provided access token does not have required scopes: <scope>`;
+  add that scope (Read + Write if the command creates or changes something).
+- Check a token without deploying: `databricks jobs list`, `databricks apps list`,
+  `databricks bundle validate -t dev` with the token loaded from `.env`.
+- **Rotation:** generate a new token, update the GitHub secret and your `.env`, then revoke the old
+  one. Revoke immediately if it ever leaks (Access tokens page → ⋮ → Revoke).
+- Never put the token in `databricks.yml`, `app.yaml`, job parameters or code; only in the GitHub
+  secret and your local `.env`.
+
+## Try it
+
+Query the agent endpoint:
 
 ```bash
-databricks serving-endpoints query rag-agent-dev --profile <name> \
+# `serving-endpoints query` drops Responses-API fields, so call the REST endpoint directly
+databricks api post /serving-endpoints/rag-agent-dev/invocations --profile <name> \
   --json '{"input":[{"role":"user","content":"Can I get a refund on an annual plan?"}]}'
 ```
 
@@ -99,4 +178,5 @@ scripts/deploy.sh         deploy pipeline (CI + local)
 data/docs/                sample documents
 eval/eval_set.jsonl       questions + expected facts
 tests/                    local unit tests
+.env.example              template for local credentials (copy to .env)
 ```

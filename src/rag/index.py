@@ -1,10 +1,13 @@
 """Task 2 - ensure the Vector Search endpoint + Delta Sync index exist, then sync and wait."""
 
+import inspect
 import os
 import sys
 import time
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+# Serverless runs scripts via exec(), so __file__ is undefined; the code object knows the path.
+HERE = os.path.dirname(os.path.abspath(inspect.currentframe().f_code.co_filename))
+sys.path.insert(0, HERE)
 
 from config import load_config  # noqa: E402
 from databricks.sdk import WorkspaceClient  # noqa: E402

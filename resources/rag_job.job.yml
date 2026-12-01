@@ -1,5 +1,19 @@
 # End-to-end RAG build: ingest -> index -> build + evaluate (quality gate) -> deploy + smoke test.
 # Serverless only (Free Edition).
+#
+# Every task gets the same argument list (&args below) and parses it with src/rag/config.py,
+# so each parameter is defined once and all tasks derive names (table, index, model) the same way.
+# load_config() requires all of them, so don't drop one from a single task. Actual usage:
+#
+#   parameter                                     ingest  index  build_and_evaluate  deploy
+#   catalog, schema (all UC names derive from it)   x       x            x             x
+#   docs_src                                        x
+#   vs_endpoint                                             x
+#   embedding_endpoint                                      x            x (model resource)
+#   llm_endpoint                                                         x
+#   experiment                                                           x             x
+#   eval_set, min_correctness, min_groundedness                          x
+#   agent_endpoint, app_name                                                           x
 resources:
   jobs:
     rag_job:
@@ -18,22 +32,31 @@ resources:
         - {name: min_correctness, default: "${var.min_correctness}"}
         - {name: min_groundedness, default: "${var.min_groundedness}"}
 
+      # Exact pins (keep in sync with uv.lock): loose ranges make serverless pip give up
+      # (ResolutionTooDeep). Two environments so data tasks don't install the agent stack.
       environments:
-        - environment_key: rag
+        - environment_key: data
           spec:
             environment_version: "4"
             dependencies:
-              - mlflow[databricks]>=3.4
-              - databricks-agents>=1.4
-              - databricks-langchain>=0.8
-              - databricks-vectorsearch>=0.57
-              - langgraph>=0.6
-              - langchain-text-splitters>=0.3
-              - databricks-sdk>=0.60
+              - databricks-sdk==0.171.0
+              - langchain-text-splitters==1.2.0
+        - environment_key: agent
+          spec:
+            environment_version: "4"
+            dependencies:
+              - mlflow[databricks]==3.18.0
+              - databricks-agents==1.13.0
+              - databricks-langchain==0.23.0
+              - databricks-ai-bridge==0.22.0
+              - databricks-vectorsearch==0.82
+              - databricks-sdk==0.171.0
+              - langgraph==1.2.24
+              - langchain-core==1.8.5
 
       tasks:
         - task_key: ingest
-          environment_key: rag
+          environment_key: data
           spark_python_task:
             python_file: ../src/rag/ingest.py
             parameters: &args
@@ -52,21 +75,21 @@ resources:
 
         - task_key: index
           depends_on: [{task_key: ingest}]
-          environment_key: rag
+          environment_key: data
           spark_python_task:
             python_file: ../src/rag/index.py
             parameters: *args
 
         - task_key: build_and_evaluate
           depends_on: [{task_key: index}]
-          environment_key: rag
+          environment_key: agent
           spark_python_task:
             python_file: ../src/rag/build_agent.py
             parameters: *args
 
         - task_key: deploy
           depends_on: [{task_key: build_and_evaluate}]
-          environment_key: rag
+          environment_key: agent
           spark_python_task:
             python_file: ../src/rag/deploy_agent.py
             parameters: *args

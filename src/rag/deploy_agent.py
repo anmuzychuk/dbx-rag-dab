@@ -1,11 +1,14 @@
 """Task 4 - deploy the @champion model version, wait until it serves, smoke-test it, and grant
 the chat app's service principal CAN_QUERY on the endpoint."""
 
+import inspect
 import os
 import sys
 from datetime import timedelta
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+# Serverless runs scripts via exec(), so __file__ is undefined; the code object knows the path.
+HERE = os.path.dirname(os.path.abspath(inspect.currentframe().f_code.co_filename))
+sys.path.insert(0, HERE)
 
 import mlflow  # noqa: E402
 from config import load_config  # noqa: E402
@@ -25,6 +28,7 @@ def main() -> None:
     cfg = load_config()
     w = WorkspaceClient()
     mlflow.set_registry_uri("databricks-uc")
+    mlflow.set_experiment(cfg.experiment)  # endpoint traces are logged to this experiment
     champion = MlflowClient().get_model_version_by_alias(cfg.model_name, "champion")
     print(f"Deploying {cfg.model_name} v{champion.version} to endpoint {cfg.agent_endpoint}")
 
