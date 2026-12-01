@@ -1,0 +1,72 @@
+# End-to-end RAG build: ingest -> index -> build + evaluate (quality gate) -> deploy + smoke test.
+# Serverless only (Free Edition).
+resources:
+  jobs:
+    rag_job:
+      name: rag-build
+      max_concurrent_runs: 1
+
+      parameters:
+        - {name: catalog, default: "${var.catalog}"}
+        - {name: schema, default: "${resources.schemas.rag.name}"}
+        - {name: vs_endpoint, default: "${var.vs_endpoint}"}
+        - {name: embedding_endpoint, default: "${var.embedding_endpoint}"}
+        - {name: llm_endpoint, default: "${var.llm_endpoint}"}
+        - {name: agent_endpoint, default: "${var.agent_endpoint}"}
+        - {name: app_name, default: "${var.app_name}"}
+        - {name: experiment, default: "${resources.experiments.rag_experiment.name}"}
+        - {name: min_correctness, default: "${var.min_correctness}"}
+        - {name: min_groundedness, default: "${var.min_groundedness}"}
+
+      environments:
+        - environment_key: rag
+          spec:
+            environment_version: "4"
+            dependencies:
+              - mlflow[databricks]>=3.4
+              - databricks-agents>=1.4
+              - databricks-langchain>=0.8
+              - databricks-vectorsearch>=0.57
+              - langgraph>=0.6
+              - langchain-text-splitters>=0.3
+              - databricks-sdk>=0.60
+
+      tasks:
+        - task_key: ingest
+          environment_key: rag
+          spark_python_task:
+            python_file: ../src/rag/ingest.py
+            parameters: &args
+              - --catalog={{job.parameters.catalog}}
+              - --schema={{job.parameters.schema}}
+              - --vs_endpoint={{job.parameters.vs_endpoint}}
+              - --embedding_endpoint={{job.parameters.embedding_endpoint}}
+              - --llm_endpoint={{job.parameters.llm_endpoint}}
+              - --agent_endpoint={{job.parameters.agent_endpoint}}
+              - --app_name={{job.parameters.app_name}}
+              - --experiment={{job.parameters.experiment}}
+              - --min_correctness={{job.parameters.min_correctness}}
+              - --min_groundedness={{job.parameters.min_groundedness}}
+              - --docs_src=${workspace.file_path}/data/docs
+              - --eval_set=${workspace.file_path}/eval/eval_set.jsonl
+
+        - task_key: index
+          depends_on: [{task_key: ingest}]
+          environment_key: rag
+          spark_python_task:
+            python_file: ../src/rag/index.py
+            parameters: *args
+
+        - task_key: build_and_evaluate
+          depends_on: [{task_key: index}]
+          environment_key: rag
+          spark_python_task:
+            python_file: ../src/rag/build_agent.py
+            parameters: *args
+
+        - task_key: deploy
+          depends_on: [{task_key: build_and_evaluate}]
+          environment_key: rag
+          spark_python_task:
+            python_file: ../src/rag/deploy_agent.py
+            parameters: *args

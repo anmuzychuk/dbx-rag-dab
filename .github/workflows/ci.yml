@@ -1,0 +1,49 @@
+# CI/CD for the single `dev` environment.
+#   pull_request -> lint, unit tests, bundle validate
+#   push to main / manual -> the above, then scripts/deploy.sh (deploy, build + eval gate, serve, app)
+name: ci-cd
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - run: uv sync --frozen
+      - run: uv run ruff check . && uv run ruff format --check .
+      - run: uv run pytest -q
+
+  validate:
+    needs: test
+    runs-on: ubuntu-latest
+    environment: dev
+    env:
+      DATABRICKS_HOST: ${{ vars.DATABRICKS_HOST }}
+      DATABRICKS_TOKEN: ${{ secrets.DATABRICKS_TOKEN }}   # PAT (Free Edition has no service principals)
+    steps:
+      - uses: actions/checkout@v4
+      - uses: databricks/setup-cli@main
+      - run: databricks bundle validate --strict -t dev
+
+  deploy-dev:
+    if: github.event_name != 'pull_request'
+    needs: validate
+    runs-on: ubuntu-latest
+    environment: dev            # add required reviewers here if you want a manual approval
+    concurrency:
+      group: deploy-dev         # never two deploys at once; queued runs wait
+      cancel-in-progress: false
+    timeout-minutes: 120
+    env:
+      DATABRICKS_HOST: ${{ vars.DATABRICKS_HOST }}
+      DATABRICKS_TOKEN: ${{ secrets.DATABRICKS_TOKEN }}   # PAT (Free Edition has no service principals)
+    steps:
+      - uses: actions/checkout@v4
+      - uses: databricks/setup-cli@main
+      - run: scripts/deploy.sh

@@ -1,0 +1,7 @@
+# Governance: every RAG asset (raw files, chunk table, vector index, model) lives in one UC schema.
+resources:
+  schemas:
+    rag:
+      catalog_name: ${var.catalog}
+      name: ${var.schema_name}
+      comment: RAG example - raw docs, chunks, vector index and agent model

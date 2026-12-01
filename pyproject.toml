@@ -1,0 +1,29 @@
+[project]
+name = "dbx-rag-dab"
+version = "0.1.0"
+description = "Example of a RAG pipeline using Databricks and LangChain deployed with Databricks Asset Bundles (DAB)"
+readme = "README.md"
+requires-python = ">=3.12"
+# Mirrors the serverless job environment in resources/rag_job.job.yml (for local agent development).
+dependencies = [
+    "databricks-agents>=1.4",
+    "databricks-langchain>=0.8",
+    "databricks-sdk>=0.60",
+    "databricks-vectorsearch>=0.57",
+    "langchain-text-splitters>=0.3",
+    "langgraph>=0.6",
+    "mlflow[databricks]>=3.4",
+]
+
+[dependency-groups]
+dev = ["pytest>=8", "ruff>=0.6"]
+
+[tool.ruff]
+line-length = 110
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

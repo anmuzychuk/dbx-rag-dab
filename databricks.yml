@@ -1,0 +1,47 @@
+# Simple end-to-end RAG on Databricks (Free Edition friendly).
+#
+# One environment, `dev`, deployed by scripts/deploy.sh (from CI or locally). Resource names are
+# fixed (no per-user prefixes). Bundle state lives in the deployer's home folder. Free Edition has
+# no service principals, so the deployer is one user: your CLI profile locally, that user's PAT in CI.
+bundle:
+  name: dbx-rag-dab
+
+include:
+  - resources/*.yml
+
+variables:
+  catalog:
+    description: Unity Catalog catalog that holds all RAG assets
+    default: workspace
+  schema_name:
+    description: Schema for raw docs, chunks, vector index and model
+    default: rag_dev
+  vs_endpoint:
+    description: >-
+      Vector Search endpoint. Free Edition allows only one; it is created on demand by the index task.
+    default: rag-vs-endpoint
+  embedding_endpoint:
+    description: Foundation Model API embedding endpoint (managed embeddings)
+    default: databricks-gte-large-en
+  llm_endpoint:
+    description: Foundation Model API chat endpoint used to generate answers
+    default: databricks-meta-llama-3-3-70b-instruct
+  agent_endpoint:
+    description: Model Serving endpoint that hosts the agent
+    default: rag-agent-dev
+  app_name:
+    description: 'App name: lowercase letters, digits, hyphens; max 30 characters'
+    default: rag-chat-dev
+  min_correctness:
+    description: Evaluation gate - minimum share of answers judged correct
+    default: "0.7"
+  min_groundedness:
+    description: Evaluation gate - minimum share of answers grounded in retrieved context
+    default: "0.7"
+
+targets:
+  dev:
+    default: true
+    # No `host:` here on purpose: the workspace comes from DATABRICKS_HOST (CI, .env) or --profile.
+    workspace:
+      root_path: /Workspace/Users/${workspace.current_user.userName}/.bundle/${bundle.name}/${bundle.target}

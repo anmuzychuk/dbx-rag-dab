@@ -1,0 +1,7 @@
+resources:
+  registered_models:
+    rag_agent:
+      catalog_name: ${var.catalog}
+      schema_name: ${resources.schemas.rag.name}
+      name: rag_agent
+      comment: LangGraph RAG agent (MLflow ResponsesAgent), promoted via the @champion alias

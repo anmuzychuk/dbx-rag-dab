@@ -1,0 +1,16 @@
+# Chat UI. The endpoint name is injected here (not in app.yaml) so it follows bundle variables.
+# The app has no bundle-level dependency on the endpoint: the job's deploy task grants the app's
+# service principal CAN_QUERY once the endpoint exists. This keeps `bundle deploy` order-independent.
+resources:
+  apps:
+    rag_chat:
+      name: ${var.app_name}
+      description: Chat with the RAG agent
+      source_code_path: ../src/app
+      config:
+        command: ["streamlit", "run", "app.py"]
+        env:
+          - name: SERVING_ENDPOINT
+            value: ${var.agent_endpoint}
+          - name: STREAMLIT_BROWSER_GATHER_USAGE_STATS
+            value: "false"

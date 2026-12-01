@@ -1,0 +1,4 @@
+resources:
+  experiments:
+    rag_experiment:
+      name: /Users/${workspace.current_user.userName}/${bundle.name}-${bundle.target}

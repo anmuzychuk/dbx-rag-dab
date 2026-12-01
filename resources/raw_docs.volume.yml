@@ -1,0 +1,8 @@
+resources:
+  volumes:
+    raw_docs:
+      catalog_name: ${var.catalog}
+      schema_name: ${resources.schemas.rag.name}
+      name: raw_docs
+      volume_type: MANAGED
+      comment: Landing zone for source documents
