@@ -180,3 +180,57 @@ eval/eval_set.jsonl       questions + expected facts
 tests/                    local unit tests
 .env.example              template for local credentials (copy to .env)
 ```
+
+## TODO: closing the gap to production
+
+This repo is a teaching example. It is deliberately small and runs on Free Edition. What follows is
+what a production version would add, roughly in order of value. Each item names the gap it closes.
+
+### Evaluation
+
+- [ ] **Grow `eval/eval_set.jsonl`** beyond 10 questions, and include questions the docs *cannot*
+      answer (the agent must say it doesn't know) and a few adversarial ones.
+- [ ] **Make the quality gate stable.** LLM judges are noisy, so a 0.7 threshold on 10 questions can
+      flip between runs. Repeat the evaluation (e.g. 3 runs) and gate on the mean, or compare against
+      the current `@champion` instead of a fixed number.
+- [ ] **Evaluate retrieval separately** (precision@k / recall@k against labelled chunks), so a drop
+      in quality can be traced to retrieval or to generation.
+- [ ] **Replace the string-match smoke test** in `deploy_agent.py` (`"15" in answer`) with a check
+      that does not break when the wording changes.
+
+### Security and governance
+
+- [ ] **Per-user access.** The app queries as its own service principal, so every user sees
+      everything the index holds. Use on-behalf-of-user authorization, or filter on an ACL column
+      in the index, if documents have different audiences.
+- [ ] **Prompt injection.** Indexed text is untrusted input. Add input/output guardrails and decide
+      who may write to the volume; the prompt alone is not a control.
+- [ ] **Replace the personal access token** with a service principal and OAuth (not available on
+      Free Edition). Rotate on a schedule until then.
+- [ ] **Add a PII check** on ingestion if the source documents can contain personal data.
+
+### Environments and delivery
+
+- [ ] **Add a `prod` target** with its own catalog, endpoint and app names, and `mode: production`.
+      Today there is only `dev`.
+- [ ] **Promote one artifact.** Build and evaluate once, then deploy the same model version to each
+      environment, instead of rebuilding per target.
+- [ ] **Roll back by alias.** Document and test moving `@champion` back to the previous version.
+- [ ] **Canary or traffic split** between the old and new version before full rollout.
+- [ ] **Require approval** for production deploys (GitHub environment reviewers).
+
+### Testing
+
+- [ ] **Unit tests for the agent** (retrieve and generate nodes with a stubbed retriever and LLM),
+      `config.py` and the app's response parsing. Only chunking is tested today.
+- [ ] **Integration test in CI** against a small throwaway index, not only `bundle validate`.
+
+### Operations
+
+- [ ] **Monitoring.** Production traces and inference tables, a dashboard (latency, error rate,
+      empty-retrieval rate, cost per question), and alerts, including on a *suspiciously fast* run.
+- [ ] **Feedback loop.** Collect thumbs up/down from the app and the Review App, and turn bad
+      answers into new eval questions.
+- [ ] **Scheduled re-ingestion** (or file-arrival trigger) so the index follows the source documents.
+- [ ] **Cost limits** on the serving endpoint and the Vector Search endpoint, with usage alerts.
+- [ ] **Real streaming.** `predict_stream` currently returns the finished answer as one event.
